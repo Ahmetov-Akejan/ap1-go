@@ -16,7 +16,10 @@ func main() {
 		context.Background(), books, 2000, 4,
 	)
 
+	mu := batch.CountMutex(books, 2000, 4)
+
 	fmt.Println("sequential:", seq)
 	fmt.Println("channels:", ch, err)
-	fmt.Println("all equal:", seq == ch)
+	fmt.Println("mutex:", mu)
+	fmt.Println("all equal:", seq == ch && ch == mu)
 }
