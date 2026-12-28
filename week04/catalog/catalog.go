@@ -2,9 +2,12 @@ package catalog
 
 import (
 	"errors"
-	"fmt"
-	"strings"
+	"sort"
+	"sync"
 )
+
+var ErrNotFound = errors.New("book not found")
+var ErrDuplicateID = errors.New("duplicate id")
 
 type Book struct {
 	ID     int    `json:"id"`
@@ -13,113 +16,85 @@ type Book struct {
 	Year   int    `json:"year"`
 }
 
-func (b Book) String() string {
-	return fmt.Sprintf("#%d %s — %s (%d)", b.ID, b.Title, b.Author, b.Year)
-}
-
-var (
-	ErrDuplicateID = errors.New("duplicate book ID")
-	ErrNotFound    = errors.New("book not found")
-)
-
 type Catalog struct {
-	books []Book
-	byID  map[int]int
+	mu    sync.RWMutex
+	books map[int]Book
 }
 
 func New() *Catalog {
-	return &Catalog{byID: make(map[int]int)}
+	return &Catalog{
+		books: make(map[int]Book),
+	}
 }
 
 func (c *Catalog) Add(b Book) error {
-	if _, ok := c.byID[b.ID]; ok {
-		return fmt.Errorf("add %d: %w", b.ID, ErrDuplicateID)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if _, exists := c.books[b.ID]; exists {
+		return ErrDuplicateID
 	}
 
-	c.books = append(c.books, b)
-	c.byID[b.ID] = len(c.books) - 1
+	c.books[b.ID] = b
 	return nil
 }
 
 func (c *Catalog) FindByID(id int) (Book, error) {
-	i, ok := c.byID[id]
-	if !ok {
-		return Book{}, fmt.Errorf("find %d: %w", id, ErrNotFound)
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+
+	b, exists := c.books[id]
+
+	if !exists {
+		return Book{}, ErrNotFound
 	}
-	return c.books[i], nil
+
+	return b, nil
 }
 
-func (c *Catalog) Len() int {
-	return len(c.books)
-}
+func (c *Catalog) List() []Book {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
 
-func (c *Catalog) All() []Book {
-	out := make([]Book, len(c.books))
-	copy(out, c.books)
-	return out
-}
-
-type Finder interface {
-	FindByID(id int) (Book, error)
-}
-
-var _ Finder = (*Catalog)(nil)
-
-// A1: Rename
-func (c *Catalog) Rename(id int, title string) error {
-	i, ok := c.byID[id]
-	if !ok {
-		return ErrNotFound
-	}
-	c.books[i].Title = title
-	return nil
-}
-
-// A2: Search
-func (c *Catalog) Search(q string) []Book {
-	var result []Book
-	q = strings.ToLower(q)
+	books := make([]Book, 0)
 
 	for _, b := range c.books {
-		if strings.Contains(strings.ToLower(b.Title), q) {
-			result = append(result, b)
-		}
+		books = append(books, b)
 	}
-	return result
+
+	sort.Slice(books, func(i, j int) bool {
+		return books[i].ID < books[j].ID
+	})
+
+	return books
 }
 
-// A3: Remove
 func (c *Catalog) Remove(id int) error {
-	i, ok := c.byID[id]
-	if !ok {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if _, exists := c.books[id]; !exists {
 		return ErrNotFound
 	}
 
-	c.books = append(c.books[:i], c.books[i+1:]...)
-	delete(c.byID, id)
-
-	for j := i; j < len(c.books); j++ {
-		c.byID[c.books[j].ID] = j
-	}
+	delete(c.books, id)
 	return nil
 }
 
-// A4: Alternative implementation
-type SliceCatalog struct {
-	books []Book
-}
+func (c *Catalog) Update(id int, title string, year int) (Book, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 
-func (s *SliceCatalog) Add(b Book) {
-	s.books = append(s.books, b)
-}
+	b, exists := c.books[id]
 
-func (s *SliceCatalog) FindByID(id int) (Book, error) {
-	for _, b := range s.books {
-		if b.ID == id {
-			return b, nil
-		}
+	if !exists {
+		return Book{}, ErrNotFound
 	}
-	return Book{}, ErrNotFound
-}
 
-var _ Finder = (*SliceCatalog)(nil)
+	b.Title = title
+	b.Year = year
+
+	c.books[id] = b
+
+	return b, nil
+}

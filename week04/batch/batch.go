@@ -26,18 +26,6 @@ func Generate(n int) []Book {
 	return books
 }
 
-func CountSequential(books []Book, after int) int {
-	total := 0
-
-	for _, b := range books {
-		if b.Year > after {
-			total++
-		}
-	}
-
-	return total
-}
-
 func CountChannels(ctx context.Context, books []Book, after, workers int) (int, error) {
 	if workers <= 0 {
 		return 0, fmt.Errorf("invalid worker count")
@@ -48,7 +36,7 @@ func CountChannels(ctx context.Context, books []Book, after, workers int) (int, 
 
 	var wg sync.WaitGroup
 
-	for w := 0; w < workers; w++ {
+	for i := 0; i < workers; i++ {
 		wg.Add(1)
 
 		go func() {
@@ -67,11 +55,6 @@ func CountChannels(ctx context.Context, books []Book, after, workers int) (int, 
 	}
 
 	go func() {
-		wg.Wait()
-		close(results)
-	}()
-
-	go func() {
 		defer close(jobs)
 
 		for _, b := range books {
@@ -83,45 +66,16 @@ func CountChannels(ctx context.Context, books []Book, after, workers int) (int, 
 		}
 	}()
 
+	go func() {
+		wg.Wait()
+		close(results)
+	}()
+
 	total := 0
 
-	for r := range results {
-		total += r
+	for n := range results {
+		total += n
 	}
 
 	return total, ctx.Err()
-}
-
-func CountMutex(books []Book, after, workers int) int {
-	if workers <= 0 || len(books) == 0 {
-		return 0
-	}
-
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-
-	total := 0
-	size := (len(books) + workers - 1) / workers
-
-	for start := 0; start < len(books); start += size {
-		end := min(start+size, len(books))
-
-		wg.Add(1)
-
-		go func(part []Book) {
-			defer wg.Done()
-
-			for _, b := range part {
-				if b.Year > after {
-					mu.Lock()
-					total++
-					mu.Unlock()
-				}
-			}
-		}(books[start:end])
-	}
-
-	wg.Wait()
-
-	return total
 }
