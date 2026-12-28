@@ -1,14 +1,22 @@
 package main
 
 import (
-	"batchapp/batch"
+	"context"
 	"fmt"
+
+	"batchapp/batch"
 )
 
 func main() {
 	books := batch.Generate(1000)
 
-	result := batch.CountSequential(books, 2000)
+	seq := batch.CountSequential(books, 2000)
 
-	fmt.Println("sequential:", result)
+	ch, err := batch.CountChannels(
+		context.Background(), books, 2000, 4,
+	)
+
+	fmt.Println("sequential:", seq)
+	fmt.Println("channels:", ch, err)
+	fmt.Println("all equal:", seq == ch)
 }
